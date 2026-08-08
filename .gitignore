@@ -9,6 +9,7 @@ outputs/
 checkpoints/
 logs/
 *.pth
+*.pth.tmp
 *.png
 *.json
 *.log
@@ -28,3 +29,17 @@ __pycache__/
 # Archive
 research_archive/
 _archive/
+
+# Orange study cache and local encoder checkpoints
+/orange_data/
+*.pt
+*.ckpt
+*.safetensors
+*.onnx
+*.pth.tar
+*.pt.tar
+*.pt.zip
+*checkpoints*.zip
+*weights*.zip
+**/checkpoints/
+**/checkpoint-*/

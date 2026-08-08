@@ -1,141 +1,114 @@
+"""One optimizer, momentum schedule and full checkpoint format for every dataset."""
+
+import json
+import math
 import os
+import shutil
+from pathlib import Path
+import numpy as np
 import torch
-import torch.nn as nn
-from typing import Optional, Dict, Any, Tuple
-from utils.iq_extractor import extract_iq_data
+from torch.utils.data import DataLoader
+from ..data.raw import raw_dataset
+from ..models import IQCMAE
 
-class IQCMAE_Trainer:
-    """
-    Trainer class for IQ-CMAE models.
-    Handles training loop, validation, and checkpointing.
-    """
-    def __init__(self, 
-                 model: nn.Module, 
-                 optimizer: torch.optim.Optimizer, 
-                 data_loader_train: torch.utils.data.DataLoader, 
-                 data_loader_val: Optional[torch.utils.data.DataLoader], 
-                 device: torch.device, 
-                 output_dir: str, 
-                 epochs: int, 
-                 start_epoch: int = 0, 
-                 writer: Optional[Any] = None, 
-                 print_freq: int = 20, 
-                 args: Optional[Any] = None):
-        
-        self.model = model
-        self.optimizer = optimizer
-        self.data_loader_train = data_loader_train
-        self.data_loader_val = data_loader_val
-        self.device = device
-        self.output_dir = output_dir
-        self.epochs = epochs
-        self.start_epoch = start_epoch
-        self.print_freq = print_freq
-        self.args = args
-        self.scaler = torch.cuda.amp.GradScaler()
-        self.writer = writer
 
-    def train(self):
-        """Run full training loop."""
-        for epoch in range(self.start_epoch, self.epochs):
-            train_stats = self.train_one_epoch(epoch)
-            
-            val_stats = {}
-            if self.data_loader_val is not None:
-                val_stats = self.evaluate(epoch)
-                print(f"Epoch {epoch}: Train Loss {train_stats['loss']:.4f} | Val Loss {val_stats['loss']:.4f}")
-            else:
-                print(f"Epoch {epoch}: Train Loss {train_stats['loss']:.4f}")
-            
-            # Save checkpoint
-            if self.output_dir:
-                self._save_checkpoint(epoch, train_stats, val_stats)
+def save_checkpoint(root, model, opt, scaler, args, epoch, stats):
+    payload = dict(
+        model=model.state_dict(),
+        optimizer=opt.state_dict(),
+        scaler=scaler.state_dict(),
+        epoch=epoch,
+        args=vars(args),
+        train_stats=stats,
+        val_stats={},
+    )
+    temp = root / "checkpoint-last.pth.tmp"
+    torch.save(payload, temp)
+    temp.replace(root / "checkpoint-last.pth")
+    if epoch + 1 == args.epochs or (
+        args.save_every and (epoch + 1) % args.save_every == 0
+    ):
+        numbered = root / f"checkpoint-{epoch}.pth"
+        # Replacing the last file on the next epoch keeps prior snapshots intact.
+        try:
+            numbered.hardlink_to(root / "checkpoint-last.pth")
+        except OSError:
+            shutil.copyfile(root / "checkpoint-last.pth", numbered)
 
-    def train_one_epoch(self, epoch: int) -> Dict[str, float]:
-        """Train for one epoch."""
-        self.model.train()
-        total_loss = 0
-        num_batches = len(self.data_loader_train)
-        
-        for i, samples in enumerate(self.data_loader_train):
-            # Handle dictionary or tuple inputs
-            clean_imgs, noisy_imgs = self._unpack_samples(samples)
-            
-            self.optimizer.zero_grad()
-            
-            with torch.cuda.amp.autocast():
-                # Model forward pass
-                # Returns: loss, mae_loss, contrastive_loss, pred, mask
-                loss, mae_loss, contrastive_loss, _, _ = self.model(clean_imgs, noisy_imgs)
-            
-            self.scaler.scale(loss).backward()
-            self.scaler.step(self.optimizer)
-            self.scaler.update()
-            
-            total_loss += loss.item()
-            
-            if i % self.print_freq == 0:
-                print(f"Epoch: [{epoch}][{i}/{num_batches}] "
-                      f"Loss: {loss.item():.4f} "
-                      f"MAE: {mae_loss.item():.4f} "
-                      f"Contrastive: {contrastive_loss.item():.4f}")
-        
-        return {'loss': total_loss / num_batches}
 
-    def evaluate(self, epoch: int) -> Dict[str, float]:
-        """Evaluate on validation set."""
-        self.model.eval()
-        total_loss = 0
-        num_batches = len(self.data_loader_val)
-        
-        with torch.no_grad():
-            for i, samples in enumerate(self.data_loader_val):
-                clean_imgs, noisy_imgs = self._unpack_samples(samples)
+def train(args):
+    device = torch.device(args.device)
+    if device.type == "cpu":
+        os.environ["CAPC_FORCE_CPU"] = "1"
+    root = Path(args.output_dir) if args.output_dir else None
+    if root:
+        root.mkdir(parents=True, exist_ok=True)
+        if any(root.glob("checkpoint-*.pth")):
+            raise FileExistsError(
+                "Choose a fresh --output_dir to preserve existing checkpoints"
+            )
+    dataset, _ = raw_dataset(args, "train")
+    loader = DataLoader(
+        dataset,
+        batch_size=args.batch_size,
+        shuffle=True,
+        num_workers=args.num_workers,
+        pin_memory=args.pin_mem and device.type == "cuda",
+        persistent_workers=args.num_workers > 0,
+    )
+    steps = len(loader)
 
-                with torch.cuda.amp.autocast():
-                    loss, _, _, _, _ = self.model(clean_imgs, noisy_imgs)
-                
-                total_loss += loss.item()
-        
-        return {'loss': total_loss / num_batches}
-
-    def _unpack_samples(self, samples: Any) -> Tuple[torch.Tensor, Optional[torch.Tensor]]:
-        """Unpack samples from dataset into (clean, noisy)."""
-        if isinstance(samples, dict):
-            # Handle NEDataRawDataset keys
-            if 'image' in samples:
-                clean_imgs = samples['image'].to(self.device, non_blocking=True)
-                noisy_imgs = samples.get('teacher_image', None)
-                if noisy_imgs is not None:
-                    noisy_imgs = noisy_imgs.to(self.device, non_blocking=True)
-            # Handle legacy keys
-            elif 'clean' in samples:
-                clean_imgs = samples['clean'].to(self.device, non_blocking=True)
-                noisy_imgs = samples.get('noisy', None)
-                if noisy_imgs is not None:
-                    noisy_imgs = noisy_imgs.to(self.device, non_blocking=True)
-            else:
-                raise KeyError("Dataset dictionary must contain 'image' or 'clean' keys")
-        else:
-            # Fallback for tuple/list
-            clean_imgs = samples[0].to(self.device, non_blocking=True)
-            noisy_imgs = None
-        return clean_imgs, noisy_imgs
-
-    def _save_checkpoint(self, epoch: int, train_stats: Dict[str, float], val_stats: Dict[str, float]):
-        """Save training checkpoint."""
-        checkpoint_path = os.path.join(self.output_dir, f"checkpoint-{epoch}.pth")
-        save_dict = {
-            'model': self.model.state_dict(),
-            'optimizer': self.optimizer.state_dict(),
-            'epoch': epoch,
-            'train_stats': train_stats,
-            'val_stats': val_stats,
-        }
-        if self.args:
-            save_dict['args'] = self.args
-            
-        torch.save(save_dict, checkpoint_path)
-        
-        # Save last checkpoint pointer
-        torch.save(save_dict, os.path.join(self.output_dir, "checkpoint-last.pth"))
+    if root:
+        (root / "config.json").write_text(json.dumps(vars(args), indent=2))
+    np.random.seed(args.seed)
+    torch.manual_seed(args.seed)
+    model = IQCMAE(
+        args.s,
+        args.k,
+        mask_ratio=args.mask_ratio,
+        embed_dim=args.embed_dim,
+        depth=args.depth,
+        num_heads=args.num_heads,
+        fusion_type=args.fusion_type,
+    ).to(device)
+    opt = torch.optim.AdamW(
+        model.parameters(), lr=args.lr, weight_decay=args.weight_decay
+    )
+    amp = device.type == "cuda"
+    scaler = torch.amp.GradScaler("cuda", enabled=amp)
+    total = args.epochs * steps
+    warmup = args.warmup_epochs * steps
+    for epoch in range(args.epochs):
+        losses = []
+        for i, batch in enumerate(loader):
+            images, targets = batch["image"], batch["teacher_image"]
+            step = epoch * steps + i
+            progress = step / (total - 1) if total > 1 else 1.0
+            scale = (
+                (step + 1) / warmup
+                if step < warmup
+                else 0.5 * (1 + math.cos(math.pi * (step - warmup) / (total - warmup)))
+            )
+            opt.param_groups[0]["lr"] = args.lr * scale
+            weight = args.cw * 0.5 * (1 - math.cos(math.pi * progress))
+            momentum = 1 - (1 - 0.996) * (0.5 * (1 + math.cos(math.pi * progress)))
+            opt.zero_grad(set_to_none=True)
+            with torch.autocast(device.type, enabled=amp):
+                loss, rec, con = model(
+                    images.to(device), targets.to(device), weight, momentum
+                )
+            if not torch.isfinite(loss):
+                raise FloatingPointError("Training diverged")
+            scaler.scale(loss).backward()
+            scaler.step(opt)
+            scaler.update()
+            losses.append([loss.item(), rec.item(), con.item()])
+        stats = dict(
+            zip(
+                ("loss", "reconstruction", "contrastive"),
+                np.mean(losses, axis=0).tolist(),
+            )
+        )
+        print(epoch + 1, stats, flush=True)
+        if root:
+            save_checkpoint(root, model, opt, scaler, args, epoch, stats)

@@ -1,129 +1,31 @@
-# IQ-CMAE: Cross-Modal Masked Autoencoder for RF Sensing
+# IQ-CMAE: Multi-Modal Contrastive Masked Autoencoder for IQ-Based Signal Classification
 
-This repository contains the official implementation of **IQ-CMAE**, a self-supervised learning framework for Radio Frequency (RF) sensing that leverages cross-modal masking across Constellation, Gramian Angular Field (GAF), and Spectrogram representations.
+IQ-CMAE learns from unlabeled IQ traces for joint classification of bandwidth, power level, and modulation type. It combines masked reconstruction and contrastive learning across three views of each signal.
 
-## 🚀 Quick Start
+## Training and evaluation
 
-### Prerequisites
-*   Python 3.8+
-*   PyTorch 2.0+
-*   CUDA-capable GPU recommended
-
-### Installation
-```bash
-pip install -r requirements.txt
-```
-
-### Data Preparation
-Ensure your dataset is located in `ne-data/` or specify the path using the `--data_root` argument.
-
-## 🏃 Training
-
-The `train.py` script serves as the unified entry point for training both the Unified Baseline and Mid-Fusion models.
-
-### 1. Unified Baseline (CW=0)
-Train a standard MAE-style model with early fusion (Unified Encoder).
-```bash
-python train.py \
-  --cw 0 --s 0 --k 0 \
-  --output_dir outputs/unified_baseline \
-  --epochs 100 --batch_size 64
-```
-
-### 2. Mid-Fusion Optimal (CW=2.5, S=9, K=4)
-Train the optimal IQ-CMAE model with mid-fusion, contrastive learning, and gradient stopping.
-```bash
-python train.py \
-  --cw 2.5 --s 9 --k 4 \
-  --output_dir outputs/mid_fusion_optimal \
-  --epochs 100 --batch_size 64
-```
-
-**Key Arguments:**
-*   `--cw`: Contrastive Weight (default: 2.5)
-*   `--s`: Shared Layers (default: 9). Set to 0 for Unified.
-*   `--k`: Contrastive Gradient Stopping Layers (default: 4).
-*   `--subset_ratio`: Use a fraction of the data (e.g., 0.1) for fast debugging.
-
-## 📊 Evaluation
-
-The `evaluate.py` script performs Linear Probing evaluation on trained checkpoints.
+Install Python 3.11–3.13 and a PyTorch 2.7.0 build for your device. From the repository root, run
 
 ```bash
-python evaluate.py \
-  --checkpoint outputs/mid_fusion_optimal/checkpoint-99.pth \
-  --shots 10 \
-  --bandwidth "5 GHz Bandwidth"
+python -m pip install -r requirements.txt
+python smoke_test.py
 ```
 
-**Key Arguments:**
-*   `--checkpoint`: Path to the model checkpoint.
-*   `--shots`: Number of samples per class for linear probing (default: 10). Use -1 for full dataset.
-*   `--bandwidth`: Optional bandwidth filter for THz evaluation.
-
-### Evaluation With Latency Measurement
-
-`evaluate.py` can also report encoder latency before feature extraction. This is useful when you want accuracy and inference timing from the same entry point.
+Extract the [Northeastern Orange recordings](https://hdl.handle.net/2047/D20662647) under `data/ne-data/`. The loader accepts both `5 GHz Bandwidth` and `5GHzBandwidth` directory names. Keep the class directories and paired SigMF data and metadata files intact.
 
 ```bash
-python evaluate.py \
-  --checkpoint outputs/mid_fusion_optimal/checkpoint-99.pth \
-  --shots 10 \
-  --bandwidth "5 GHz Bandwidth" \
-  --measure_latency \
-  --use_cuda_graph \
-  --latency_warmup_iters 20 \
-  --latency_timing_iters 100 \
-  --latency_out outputs/eval_latency.json
+python train.py --data_path data/ne-data --bandwidths "5 GHz Bandwidth" --output_dir outputs/mid --save_every 0
+python evaluate.py --checkpoint outputs/mid/checkpoint-last.pth --shots 10
 ```
 
-Additional latency-related arguments:
-*   `--measure_latency`: Run an encoder forward-pass latency measurement before linear probing.
-*   `--use_cuda_graph`: Also benchmark CUDA graph replay latency on GPU.
-*   `--latency_warmup_iters`: Warmup iterations for the latency path.
-*   `--latency_timing_iters`: Timed iterations for the latency path.
-*   `--latency_out`: Optional JSON output path for the latency results.
+The example uses the entire 5 GHz training partition. Omit `--bandwidths` to include 5, 10 and 20 GHz. For ItalySig, pass `--dataset_type italysig --data_path PATH_TO_SAMPLES` with one directory per class. For a quick check, use `--subset_ratio 0.1`.
 
-The latency JSON includes:
-*   eager milliseconds per batch and per sample
-*   eager throughput
-*   optional CUDA-graph milliseconds per batch and per sample
-*   optional CUDA-graph throughput and speedup
-*   a max-absolute-difference check between eager and CUDA-graph encoder outputs
+Training defaults to 30 epochs, batch size 32 and a peak learning rate of 0.00015. Nine shared blocks follow feature fusion (`--s 9`). The contrastive weight rises to 2.5. With `--k 4`, the contrastive loss updates the final four shared blocks, patch embeddings and fusion projection. Use `--cw 0` for reconstruction alone. Set `--lr` directly or pass `--blr` to scale the base rate by batch size divided by 256.
 
-### Standalone CUDA-Graph Benchmarks
+Each run saves a full local checkpoint with the student, teacher, decoders, contrastive heads, queue, optimizer, gradient scaler, epoch and settings. Use a fresh output directory. By default each epoch has a numbered checkpoint. With `--save_every 0`, only the latest and final files are kept.
 
-For more focused latency studies, the repo also includes two standalone benchmark scripts:
+Evaluation reads the saved settings and freezes the student encoder. `linear_probe.py` accepts the same arguments as `evaluate.py`. Use `--bandwidth` to select one band, `--shots -1` for the entire support split or `--measure_latency` to time inference.
 
-1. Encoder-only IQ-CMAE benchmark:
-```bash
-python iq_cmae/benchmark_iqcmae.py \
-  --checkpoint outputs/mid_fusion_optimal/checkpoint-99.pth \
-  --device cuda \
-  --cuda_graph \
-  --output outputs/benchmark_iqcmae.json
-```
+For Orange, the loader splits recordings within each modulation, power and symbol rate group into 70% pretraining, 15% support and 15% testing per bandwidth. Labels combine bandwidth, modulation and power. The probe samples support examples over 20 draws and evaluates on the fixed test split. ItalySig uses per-class splits and folder labels. Small datasets may require fewer shots.
 
-2. Raw-IQ preprocessing benchmark:
-```bash
-python benchmark_cuda_graph_preprocess.py \
-  --data_root data/ne-data/5\ GHz\ Bandwidth \
-  --device cuda \
-  --output outputs/benchmark_preprocess.json
-```
-
-These scripts are intended for reproducible latency studies and reporting. The integrated `evaluate.py` latency path is the simpler option when you want timing and evaluation from the same workflow.
-
-## 📂 Repository Structure
-
-*   `train.py`: Main training script.
-*   `evaluate.py`: Main evaluation script.
-*   `benchmark_cuda_graph_preprocess.py`: Raw-IQ preprocessing latency benchmark with CUDA-graph replay.
-*   `iq_cmae/`: Source code package.
-    *   `models/`: Model definitions (`IQCMAE`).
-    *   `data/`: Data loading (`NEDataRawDataset`).
-    *   `benchmark_iqcmae.py`: Encoder-only IQ-CMAE latency benchmark.
-*   `research_archive/`: Archived research scripts and experiments.
-
-## 📝 Citation
-[Citation Placeholder]
+See the [model notes](iq_cmae/README.md) for details on fusion, gradient routing and differences from the paper.

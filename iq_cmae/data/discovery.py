@@ -59,6 +59,8 @@ def discover_samples(data_root: str, bandwidth: Optional[str], power_levels: Lis
             raise ValueError("bandwidth must be specified when not using file_list")
         bandwidth_path = os.path.join(data_root, bandwidth)
         if not os.path.exists(bandwidth_path):
+            bandwidth_path = os.path.join(data_root, bandwidth.replace(" ", ""))
+        if not os.path.exists(bandwidth_path):
             print(f"Warning: Bandwidth path not found: {bandwidth_path}")
             return samples
         

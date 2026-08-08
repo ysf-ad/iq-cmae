@@ -11,8 +11,9 @@ import json
 import numpy as np
 import torch
 from pathlib import Path
+from typing import Optional, List, Dict, Any, Tuple
 from torch.utils.data import Dataset
-from utils.iq_extractor import extract_iq_data, parse_sigmf_meta
+from ..utils.iq_extractor import extract_iq_data, parse_sigmf_meta
 from .discovery import discover_samples, apply_voltage_split, apply_subset_sampling, compute_noise_seed
 from .caching import DataCache
 from .transforms import (
@@ -117,18 +118,9 @@ class NEDataRawDataset(Dataset):
         # Initialize Cache
         self.cache = DataCache(cache_dir)
 
-        # Discover and Split Samples
-        self.samples = discover_samples(
-            data_root, bandwidth, self.power_levels, self.modulation_types, 
-            self.symbol_rates, file_list, max_samples_per_class
+        self.samples = self._discover_samples(
+            file_list, max_samples_per_class, voltage_split, subset_ratio, seed, exclude_train_ratio
         )
-        # self.samples = discover_samples(...)
-
-        if voltage_split != "all":
-            self.samples = apply_voltage_split(self.samples, voltage_split, seed)
-        
-        if subset_ratio < 1.0:
-            self.samples = apply_subset_sampling(self.samples, subset_ratio, seed, exclude_train_ratio)
 
         # Class Mapping
         self._build_class_map(class_map)
@@ -136,6 +128,17 @@ class NEDataRawDataset(Dataset):
         # Load to memory if requested
         if self.in_memory:
             self._load_all_to_memory()
+
+    def _discover_samples(self, file_list, limit, split, ratio, seed, excluded):
+        samples = discover_samples(
+            self.data_root, self.bandwidth, self.power_levels, self.modulation_types,
+            self.symbol_rates, file_list, limit
+        )
+        if split != "all":
+            samples = apply_voltage_split(samples, split, seed)
+        if ratio < 1.0:
+            samples = apply_subset_sampling(samples, ratio, seed, excluded)
+        return samples
 
     def _configure_modalities(self, modality_mask: Optional[str]):
         if modality_mask is None or modality_mask.lower() == "all":
@@ -165,8 +168,7 @@ class NEDataRawDataset(Dataset):
             self.class_to_idx = {name: idx for idx, name in enumerate(class_names)}
 
     def _load_all_to_memory(self):
-        from tqdm import tqdm
-        for i in tqdm(range(len(self)), desc="Loading to RAM"):
+        for i in range(len(self)):
             _ = self[i]
 
     def _parse_power_level(self, power_level: Optional[str]) -> float:
@@ -230,7 +232,7 @@ class NEDataRawDataset(Dataset):
 
         # Prepare Output
         label_name = self._get_sample_label_name(sample)
-        label_idx = self.class_to_idx.get(label_name, 0)
+        label_idx = self.class_to_idx[label_name]
 
         result = {
             'image': torch.from_numpy(student_image).float(),
@@ -289,14 +291,14 @@ class NEDataRawDataset(Dataset):
         return self._combine_modalities(modalities)
 
     def _combine_modalities(self, modalities: Dict[str, np.ndarray]) -> np.ndarray:
-        parts = []
-        if self.include_constellation: parts.append(modalities['constellation'])
-        if self.include_gaf: parts.append(modalities['gaf'])
-        if self.include_spectrogram: parts.append(modalities['spectrogram'])
-        
-        if not parts:
-            return np.zeros((1, self.image_size, self.image_size), dtype=np.float32)
-            
+        zeros = lambda channels: np.zeros(
+            (channels, self.image_size, self.image_size), dtype=np.float32
+        )
+        parts = [
+            modalities['constellation'] if self.include_constellation else zeros(3),
+            modalities['gaf'] if self.include_gaf else zeros(2),
+            modalities['spectrogram'] if self.include_spectrogram else zeros(1),
+        ]
         return np.concatenate(parts, axis=0)
 
     def _add_iq_noise(self, iq_data: np.ndarray, sample: Dict[str, Any], is_teacher: bool) -> np.ndarray:
@@ -332,7 +334,8 @@ class NEDataRawDataset(Dataset):
             noise_power = signal_power / (10**(snr/10))
             scale = np.sqrt(noise_power)
         else:
-            scale = std * self._power_level_scale(sample['power_level'])
+            signal_scale = float(np.std(iq_data)) if self.scale_noise_by_power else 1.0
+            scale = std * signal_scale
 
         return iq_data + noise * scale
 

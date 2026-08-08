@@ -1,15 +1,5 @@
-"""
-Model components for IQ-CMAE.
+"""IQ-CMAE encoder and pretraining model."""
+from .iqcmae_model import Encoder, IQCMAE
+from .blocks import get_2d_sincos_pos_embed
 
-Expose the maintained model architectures and supporting utilities.
-"""
-
-from .iqcmae_model import IQCMAE
-# Avoid importing MidFusionCMAE at module import time to prevent parsing errors
-# from .mid_fusion_cmae import MidFusionCMAE
-from .pos_embed import get_2d_sincos_pos_embed
-
-__all__ = [
-    "CorrectedProperCMAE",
-    "get_2d_sincos_pos_embed",
-]
+__all__ = ["Encoder", "IQCMAE", "get_2d_sincos_pos_embed"]

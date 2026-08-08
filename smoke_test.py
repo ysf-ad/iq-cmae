@@ -1,24 +1,21 @@
+"""Check the default model without a dataset or GPU."""
 import torch
-import sys
-import os
+from iq_cmae import IQCMAE
 
-# Add project root to path
-sys.path.append(os.getcwd())
-
-from iq_cmae.models.iqcmae_model import CorrectedProperCMAE
 
 def test_model():
-    print("Initializing model...")
-    model = CorrectedProperCMAE(img_size=224, patch_size=16, in_chans=6)
-    model.eval()
-    
-    print("Creating dummy input...")
+    torch.manual_seed(42)
+    torch.set_num_threads(2)
+    model = IQCMAE()
     x = torch.randn(2, 6, 224, 224)
-    
-    print("Running forward pass...")
-    # Forward pass
-    loss, _, _, _, _ = model(x)
-    print(f"Forward pass successful. Loss: {loss.item()}")
+    total, rec, con = model(x, x + 0.1 * torch.randn_like(x))
+    assert torch.isfinite(torch.stack([total, rec, con])).all()
+    total.backward()
+    assert model.encoder.fusion_proj.weight.grad is not None
+    with torch.no_grad():
+        assert model.encoder.eval()(x).shape == (2, 192)
+
 
 if __name__ == "__main__":
     test_model()
+    print("IQ-CMAE forward, backward and inference checks passed.")
