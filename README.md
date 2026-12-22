@@ -1,5 +1,7 @@
 # IQ-CMAE: Multi-Modal Contrastive Masked Autoencoder for IQ-Based Signal Classification
 
+[IEEE paper](https://doi.org/10.1109/TNNLS.2026.3728415) · [BibTeX](#citation)
+
 IQ-CMAE learns from unlabeled IQ traces for joint classification of bandwidth, power level, and modulation type. It combines masked reconstruction and contrastive learning across three views of each signal.
 
 ## Training and evaluation
@@ -29,3 +31,19 @@ Evaluation reads the saved settings and freezes the student encoder. `linear_pro
 For Orange, the loader splits recordings within each modulation, power and symbol rate group into 70% pretraining, 15% support and 15% testing per bandwidth. Labels combine bandwidth, modulation and power. The probe samples support examples over 20 draws and evaluates on the fixed test split. ItalySig uses per-class splits and folder labels. Small datasets may require fewer shots.
 
 See the [model notes](iq_cmae/README.md) for details on fusion, gradient routing and differences from the paper.
+
+## Citation
+
+If you use IQ-CMAE in your research, please cite the [IEEE TNNLS paper](https://doi.org/10.1109/TNNLS.2026.3728415).
+
+```bibtex
+@article{AlDakoki2026IQCMAE,
+  author = {Al-Dakoki, Yousif and Gill, Jasraj and Akbar, Sunila and Monteforte, Lorenzo Maria and Chiaraviglio, Luca and Tabassum, Hina},
+  title = {{IQ-CMAE}: Multi-Modal Contrastive Masked Autoencoder for {IQ}-Based Signal Classification},
+  journal = {IEEE Transactions on Neural Networks and Learning Systems},
+  year = {2026},
+  pages = {1--8},
+  doi = {10.1109/TNNLS.2026.3728415},
+  url = {https://doi.org/10.1109/TNNLS.2026.3728415}
+}
+```

@@ -1,6 +1,6 @@
 # IQ-CMAE
 
-See the [training and evaluation commands](../README.md). The encoder and pretraining model are defined in [models/iqcmae_model.py](models/iqcmae_model.py).
+See the [training and evaluation commands](../README.md) and the [TNNLS article](https://doi.org/10.1109/TNNLS.2026.3728415). The encoder and pretraining model are defined in [models/iqcmae_model.py](models/iqcmae_model.py).
 
 ## Model
 

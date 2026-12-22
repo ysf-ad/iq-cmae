@@ -1,0 +1,28 @@
+cff-version: 1.2.0
+message: "If you use IQ-CMAE in your research, please cite the paper below."
+title: "IQ-CMAE"
+type: software
+repository-code: "https://github.com/ysf-ad/iq-cmae"
+authors:
+  - name: "IQ-CMAE contributors"
+preferred-citation:
+  type: article
+  title: "IQ-CMAE: Multi-Modal Contrastive Masked Autoencoder for IQ-Based Signal Classification"
+  authors:
+    - family-names: Al-Dakoki
+      given-names: Yousif
+    - family-names: Gill
+      given-names: Jasraj
+    - family-names: Akbar
+      given-names: Sunila
+    - family-names: Monteforte
+      given-names: Lorenzo Maria
+    - family-names: Chiaraviglio
+      given-names: Luca
+    - family-names: Tabassum
+      given-names: Hina
+  journal: "IEEE Transactions on Neural Networks and Learning Systems"
+  year: 2026
+  start: 1
+  end: 8
+  doi: "10.1109/TNNLS.2026.3728415"
