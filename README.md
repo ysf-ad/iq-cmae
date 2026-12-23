@@ -1,6 +1,6 @@
 # IQ-CMAE: Multi-Modal Contrastive Masked Autoencoder for IQ-Based Signal Classification
 
-[IEEE TNNLS paper](https://doi.org/10.1109/TNNLS.2026.3728415) · [Interactive blog](https://yousifaldakoki.com/blog/iq-cmae) · [Citation](#citation)
+[IEEE Xplore](https://ieeexplore.ieee.org/document/11713348) · [DOI 10.1109/TNNLS.2026.3728415](https://doi.org/10.1109/TNNLS.2026.3728415) · [Interactive blog](https://yousifaldakoki.com/blog/iq-cmae) · [Cite](#citation) · [BibTeX](CITATION.bib)
 
 IQ-CMAE learns to classify modulation, bandwidth and transmit power from three views of the same I/Q recording. It combines masked reconstruction and contrastive learning to pretrain a vision transformer on unlabeled signals.
 
@@ -101,7 +101,11 @@ python -m iq_cmae.benchmark_iqcmae \
 
 ## Citation
 
-If you use IQ-CMAE in your research, please cite the [IEEE TNNLS paper](https://doi.org/10.1109/TNNLS.2026.3728415).
+If you use IQ-CMAE in your research, please cite the following paper.
+
+Y. Al-Dakoki, J. Gill, S. Akbar, L. M. Monteforte, L. Chiaraviglio, and H. Tabassum, “[IQ-CMAE: Multi-Modal Contrastive Masked Autoencoder for IQ-Based Signal Classification](https://ieeexplore.ieee.org/document/11713348),” *IEEE Transactions on Neural Networks and Learning Systems*, early access, pp. 1–8, 2026. DOI [10.1109/TNNLS.2026.3728415](https://doi.org/10.1109/TNNLS.2026.3728415).
+
+[BibTeX file](CITATION.bib) · [Citation File Format](CITATION.cff)
 
 ```bibtex
 @article{AlDakoki2026IQCMAE,
@@ -111,6 +115,6 @@ If you use IQ-CMAE in your research, please cite the [IEEE TNNLS paper](https://
   year = {2026},
   pages = {1--8},
   doi = {10.1109/TNNLS.2026.3728415},
-  url = {https://doi.org/10.1109/TNNLS.2026.3728415}
+  url = {https://ieeexplore.ieee.org/document/11713348}
 }
 ```
