@@ -1,36 +1,103 @@
 # IQ-CMAE: Multi-Modal Contrastive Masked Autoencoder for IQ-Based Signal Classification
 
-[IEEE paper](https://doi.org/10.1109/TNNLS.2026.3728415) · [BibTeX](#citation)
+[IEEE TNNLS paper](https://doi.org/10.1109/TNNLS.2026.3728415) · [Interactive blog](https://yousifaldakoki.com/blog/iq-cmae) · [Citation](#citation)
 
-IQ-CMAE learns from unlabeled IQ traces for joint classification of bandwidth, power level, and modulation type. It combines masked reconstruction and contrastive learning across three views of each signal.
+IQ-CMAE learns to classify modulation, bandwidth and transmit power from three views of the same I/Q recording. It combines masked reconstruction and contrastive learning to pretrain a vision transformer on unlabeled signals.
 
-## Training and evaluation
+![IQ-CMAE architecture showing the three signal representations, teacher and student pretraining, and classification with a frozen encoder](docs/architecture.png)
 
-Install Python 3.11–3.13 and a PyTorch 2.7.0 build for your device. From the repository root, run
+[Installation](#installation) · [Training](#training) · [Evaluation](#evaluation) · [Latency benchmarks](#latency-benchmarks)
+
+## Installation
+
+Use Python 3.11–3.13 and PyTorch 2.7.0 for your device. Run these commands from the repository root.
 
 ```bash
 python -m pip install -r requirements.txt
 python smoke_test.py
 ```
 
-Extract the [Northeastern Orange recordings](https://hdl.handle.net/2047/D20662647) under `data/ne-data/`. The loader accepts both `5 GHz Bandwidth` and `5GHzBandwidth` directory names. Keep the class directories and paired SigMF data and metadata files intact.
+## Training
+
+### IQ-CMAE with mid-fusion
+
+Pretrain on the 5 GHz band with nine shared blocks (`S = 9`) and contrastive gradients through the last four shared blocks (`K = 4`).
 
 ```bash
-python train.py --data_path data/ne-data --bandwidths "5 GHz Bandwidth" --output_dir outputs/mid --save_every 0
-python evaluate.py --checkpoint outputs/mid/checkpoint-last.pth --shots 10
+python train.py \
+  --bandwidths "5 GHz Bandwidth" \
+  --s 9 --k 4 --cw 2.5 \
+  --epochs 30 --batch_size 32 \
+  --output_dir outputs/mid --save_every 0
 ```
 
-The example uses the entire 5 GHz training partition. Omit `--bandwidths` to include 5, 10 and 20 GHz. For ItalySig, pass `--dataset_type italysig --data_path PATH_TO_SAMPLES` with one directory per class. For a quick check, use `--subset_ratio 0.1`.
+### Reconstruction-only baseline
 
-Training defaults to 30 epochs, batch size 32 and a peak learning rate of 0.00015. Nine shared blocks follow feature fusion (`--s 9`). The contrastive weight rises to 2.5. With `--k 4`, the contrastive loss updates the final four shared blocks, patch embeddings and fusion projection. Use `--cw 0` for reconstruction alone. Set `--lr` directly or pass `--blr` to scale the base rate by batch size divided by 256.
+Keep the same fusion point and training schedule. Set the contrastive loss weight to zero.
 
-Each run saves a full local checkpoint with the student, teacher, decoders, contrastive heads, queue, optimizer, gradient scaler, epoch and settings. Use a fresh output directory. By default each epoch has a numbered checkpoint. With `--save_every 0`, only the latest and final files are kept.
+```bash
+python train.py \
+  --bandwidths "5 GHz Bandwidth" \
+  --s 9 --cw 0 \
+  --epochs 30 --batch_size 32 \
+  --output_dir outputs/reconstruction --save_every 0
+```
 
-Evaluation reads the saved settings and freezes the student encoder. `linear_probe.py` accepts the same arguments as `evaluate.py`. Use `--bandwidth` to select one band, `--shots -1` for the entire support split or `--measure_latency` to time inference.
+Use a fresh output directory for each run. Both examples save the full training state to `checkpoint-last.pth` and keep a numbered checkpoint for the final epoch.
 
-For Orange, the loader splits recordings within each modulation, power and symbol rate group into 70% pretraining, 15% support and 15% testing per bandwidth. Labels combine bandwidth, modulation and power. The probe samples support examples over 20 draws and evaluates on the fixed test split. ItalySig uses per-class splits and folder labels. Small datasets may require fewer shots.
+| Training option | Default | Purpose |
+| --- | --- | --- |
+| `--data_path` | `data/ne-data` | Dataset root |
+| `--bandwidths` | 5, 10 and 20 GHz | Select one or more bands |
+| `--subset_ratio` | `1.0` | Fraction of the dataset to use |
+| `--lr` | `0.00015` | Peak learning rate |
+| `--mask_ratio` | `0.75` | Fraction of patches to mask |
+| `--save_every` | `1` | Epochs between numbered checkpoints |
 
-See the [model notes](iq_cmae/README.md) for details on fusion, gradient routing and differences from the paper.
+For ItalySig, replace the bandwidth argument with `--dataset_type italysig --data_path PATH_TO_SAMPLES`.
+
+## Evaluation
+
+### Few-shot linear probe
+
+Freeze the pretrained encoder and fit a linear classifier with 10 labeled examples per class.
+
+```bash
+python evaluate.py \
+  --checkpoint outputs/mid/checkpoint-last.pth \
+  --shots 10
+```
+
+Evaluation loads the training settings from the checkpoint and reports mean test accuracy across support draws.
+
+- **Reconstruction baseline** — Use `--checkpoint outputs/reconstruction/checkpoint-last.pth`.
+- **Full support split** — Use `--shots -1`.
+- **Single-band evaluation** — Use `--bandwidth "5 GHz Bandwidth"` with a multiband checkpoint.
+
+## Latency benchmarks
+
+### Encoder latency during evaluation
+
+On a CUDA device, compare eager execution with CUDA Graph replay. This measures the encoder only, excluding signal preprocessing.
+
+```bash
+python evaluate.py \
+  --checkpoint outputs/mid/checkpoint-last.pth \
+  --shots 10 --measure_latency --use_cuda_graph \
+  --latency_out outputs/mid/latency.json
+```
+
+<details>
+<summary>Benchmark the encoder without running a linear probe</summary>
+
+```bash
+python -m iq_cmae.benchmark_iqcmae \
+  --checkpoint outputs/mid/checkpoint-last.pth \
+  --device cuda --cuda_graph \
+  --output outputs/mid/encoder.json
+```
+
+</details>
 
 ## Citation
 
