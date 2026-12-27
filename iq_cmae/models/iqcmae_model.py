@@ -89,7 +89,11 @@ class Encoder(nn.Module):
         if k == 0:
             yield
             return
-        layers = [self.modality_blocks, *self.shared_blocks[:-k]]
+        # K counts backwards on each path. It can cross the fusion point.
+        keep_private = max(0, k - len(self.shared_blocks))
+        layers = list(self.shared_blocks[:-k])
+        for branch in self.modality_blocks.values():
+            layers.extend(branch[:max(0, len(branch) - keep_private)])
         params = [p for m in layers for p in m.parameters() if p.requires_grad]
         try:
             for p in params:
@@ -128,8 +132,8 @@ class IQCMAE(nn.Module):
         fusion_type="concat",
     ):
         super().__init__()
-        if k < 0 or k > shared:
-            raise ValueError("K must be between zero and S")
+        if k < 0 or k > depth:
+            raise ValueError("K must be between zero and depth")
         if not 0 < int(196 * (1 - mask_ratio)) < 196:
             raise ValueError("Mask must leave both visible and hidden patches")
         self.mask_ratio = mask_ratio
