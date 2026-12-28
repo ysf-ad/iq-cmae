@@ -1,12 +1,12 @@
 """Check the default model without a dataset or GPU."""
 import torch
-from iq_cmae import IQCMAE
+from iq_cmae.models import FeatureIQCMAE
 
 
 def test_model():
     torch.manual_seed(42)
     torch.set_num_threads(2)
-    model = IQCMAE()
+    model = FeatureIQCMAE()
     x = torch.randn(2, 6, 224, 224)
     total, rec, con = model(x, x + 0.1 * torch.randn_like(x))
     assert torch.isfinite(torch.stack([total, rec, con])).all()

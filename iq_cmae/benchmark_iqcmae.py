@@ -7,10 +7,10 @@ import torch
 
 
 if __package__:
-    from .models import Encoder
+    from .models import FeatureEncoder
     from .models.checkpoint import load_encoder
 else:
-    from models import Encoder
+    from models import FeatureEncoder
     from models.checkpoint import load_encoder
 
 
@@ -87,7 +87,12 @@ def encoder_macs(encoder):
     total += sum(
         len(blocks) for blocks in encoder.modality_blocks.values()
     ) * block_cost(patches)
-    return total + len(encoder.shared_blocks) * block_cost(patches + 1)
+    shared_patches = (
+        patches * len(encoder.patch_embeds)
+        if encoder.fusion_type == "token"
+        else patches
+    )
+    return total + len(encoder.shared_blocks) * block_cost(shared_patches + 1)
 
 
 def main(args):
@@ -100,7 +105,7 @@ def main(args):
         args.cw = config.get("cw", config.get("weight"))
     else:
         wrapper = (
-            Encoder(
+            FeatureEncoder(
                 args.s,
                 embed_dim=args.embed_dim,
                 depth=args.depth,

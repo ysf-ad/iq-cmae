@@ -9,6 +9,12 @@ from iq_cmae.training import train
 def get_args_parser():
     parser = argparse.ArgumentParser("IQ-CMAE Training")
 
+    parser.add_argument(
+        "--recipe",
+        choices=["feature", "queue", "token", "token-fixed"],
+        default="feature",
+        help="Training recipe (default: feature). Explicit numeric settings override recipe defaults.",
+    )
     # Primary Hyperparameters
     parser.add_argument(
         "--cw", default=2.5, type=float, help="Contrastive weight (lambda)"
@@ -17,22 +23,24 @@ def get_args_parser():
         "--k",
         default=4,
         type=int,
-        help="Contrastive last k layers (0 allows all gradients)",
+        help="Last K transformer blocks receiving contrastive gradients (0 allows all gradients)",
     )
     parser.add_argument(
         "--s",
         default=9,
         type=int,
-        help="Shared encoder blocks (12=early, 9=mid, 0=late with K=0)",
+        help="Shared encoder blocks (12=early, 9=mid, 0=late)",
     )
 
     # Training Config
-    parser.add_argument("--batch_size", default=32, type=int, help="Batch size per GPU")
-    parser.add_argument("--epochs", default=30, type=int)
-    parser.add_argument("--warmup_epochs", default=10, type=int)
+    parser.add_argument(
+        "--batch_size", default=None, type=int, help="Batch size per GPU"
+    )
+    parser.add_argument("--epochs", default=None, type=int)
+    parser.add_argument("--warmup_epochs", default=None, type=int)
     rates = parser.add_mutually_exclusive_group()
     rates.add_argument(
-        "--lr", default=1.5e-4, type=float, help="absolute AdamW learning rate"
+        "--lr", default=None, type=float, help="absolute AdamW learning rate"
     )
     rates.add_argument(
         "--blr", type=float, help="Base learning rate scaled by batch_size / 256"
@@ -146,6 +154,20 @@ def get_args_parser():
 def parse_args(argv=None):
     parser = get_args_parser()
     args = parser.parse_args(argv)
+    token = args.recipe.startswith("token")
+    fixed = args.recipe == "token-fixed"
+    if token and args.fusion_type != "concat":
+        parser.error("Token recipes require --fusion_type concat")
+    if args.batch_size is None:
+        args.batch_size = 64 if token else 32
+    if args.epochs is None:
+        args.epochs = 50 if token else 30
+    if args.lr is None:
+        args.lr = 1e-4 if fixed else 1.5e-4
+    if args.warmup_epochs is None:
+        args.warmup_epochs = 0 if fixed else 10
+    if args.recipe != "queue" and args.cw and args.batch_size < 2:
+        parser.error("In-batch negatives require a batch size of at least two")
     if args.blr is not None:
         args.lr = args.blr * args.batch_size / 256
     if len(set(b.replace(" ", "") for b in args.bandwidths)) != len(args.bandwidths):

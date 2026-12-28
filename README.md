@@ -47,12 +47,18 @@ Use a fresh output directory for each run. Both examples save the full training 
 
 | Training option | Default | Purpose |
 | --- | --- | --- |
+| `--recipe` | `feature` | Feature fusion with in-batch negatives. Use `queue` for queued negatives, `token` for token fusion or `token-fixed` for token fusion with a fixed contrastive weight. |
+| `--s` | `9` | Number of shared transformer blocks |
+| `--k` | `4` | Contrastive gradient depth in shared blocks. Use `0` for unrestricted gradients. |
+| `--cw` | `2.5` | Contrastive loss weight. Use `0` for reconstruction only. |
 | `--data_path` | `data/ne-data` | Dataset root |
 | `--bandwidths` | 5, 10 and 20 GHz | Select one or more bands |
 | `--subset_ratio` | `1.0` | Fraction of the dataset to use |
 | `--lr` | `0.00015` | Peak learning rate |
 | `--mask_ratio` | `0.75` | Fraction of patches to mask |
 | `--save_every` | `1` | Epochs between numbered checkpoints |
+
+The token recipes default to 50 epochs and a batch size of 64. `token-fixed` also changes the AdamW settings and uses a learning rate of `0.0001` without warmup. Explicit flags override recipe defaults.
 
 For ItalySig, replace the bandwidth argument with `--dataset_type italysig --data_path PATH_TO_SAMPLES`.
 
@@ -73,6 +79,32 @@ Evaluation loads the training settings from the checkpoint and reports mean test
 - **Reconstruction baseline** — Use `--checkpoint outputs/reconstruction/checkpoint-last.pth`.
 - **Full support split** — Use `--shots -1`.
 - **Single-band evaluation** — Use `--bandwidth "5 GHz Bandwidth"` with a multiband checkpoint.
+
+<details>
+<summary>Inference on one recording</summary>
+
+The frozen encoder returns an embedding for each recording. Class predictions require a trained classifier.
+
+```python
+from argparse import Namespace
+
+import torch
+
+from iq_cmae.data.raw import raw_dataset
+from iq_cmae.models.checkpoint import load_encoder
+
+device = "cuda" if torch.cuda.is_available() else "cpu"
+encoder, config = load_encoder("outputs/mid/checkpoint-last.pth", device)
+test, _ = raw_dataset(Namespace(**config), "eval_test")
+image = test[0]["image"].unsqueeze(0).to(device)
+
+with torch.inference_mode():
+    embedding = encoder(image)
+
+print(embedding.shape)  # torch.Size([1, 192])
+```
+
+</details>
 
 ## Latency benchmarks
 

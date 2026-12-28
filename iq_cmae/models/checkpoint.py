@@ -2,7 +2,7 @@
 
 from pathlib import Path
 import torch
-from .iqcmae_model import Encoder
+from . import Encoder
 
 
 def load_encoder(path, device="cpu", **overrides):
@@ -23,7 +23,19 @@ def load_encoder(path, device="cpu", **overrides):
     for key, value in overrides.items():
         if value is not None and config.get(key, value) != value:
             raise ValueError(f"--{key} conflicts with the saved architecture")
-    encoder = Encoder(
+    # Unversioned checkpoints predate the feature-decoder recipe.
+    recipe = config.get("recipe", config.get("model", "queue"))
+    encoder_type = Encoder
+    if recipe != "queue":
+        from .feature import FeatureEncoder, TokenEncoder
+
+        if recipe in ("feature", "joint"):
+            encoder_type = FeatureEncoder
+        elif recipe in ("token", "token-fixed", "tokenramp"):
+            encoder_type = TokenEncoder
+        else:
+            raise ValueError(f"Unknown checkpoint recipe: {recipe}")
+    encoder = encoder_type(
         config["s"],
         **{
             key: config[key]
